@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>พยากรณ์อากาศฉบับนกหัวร้อน! (Angry Birds Weather)</title>
+  <!-- ฟอนต์ปั่น ๆ สไตล์การ์ตูนไทยจาก Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Itim&display=swap" rel="stylesheet">
+  <!-- โหลด Chart.js สำหรับวาดกราฟอุณหภูมิ -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- โหลด Supabase JS SDK สำหรับบันทึกประวัติการเช็กอากาศ -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* ธีม Angry Birds ภาคกลางคืนแบบมืด ๆ ปั่น ๆ */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Itim', 'Segoe UI', Tahoma, sans-serif;
+      background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 55%, #020617 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 20px 18px 48px;
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, #b91c1c, #7f1d1d);
+      color: #fff;
+      border: 4px solid #facc15;
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 6px 0 #450a0a;
+    }
+    header h1 { font-size: 2.1rem; margin-bottom: 4px; text-shadow: 3px 3px 0 #020617; }
+    header p { color: #fef08a; font-size: 1.05rem; }
+    .bird-vs-pig {
+      font-size: 1.8rem;
+      margin-bottom: 4px;
+      letter-spacing: 8px;
+      animation: bounce 1.4s infinite alternate;
+    }
+    @keyframes bounce {
+      from { transform: translateY(0); }
+      to { transform: translateY(-6px); }
+    }
+    /* แถบข่าวด่วนวิ่งปั่น ๆ */
+    .ticker-wrap {
+      overflow: hidden;
+      background: #020617;
+      border: 3px solid #facc15;
+      border-radius: 12px;
+      padding: 8px 0;
+      margin-bottom: 18px;
+      white-space: nowrap;
+      box-shadow: 0 4px 0 #450a0a;
+    }
+    .ticker-text {
+      display: inline-block;
+      color: #fde047;
+      font-size: 1.05rem;
+      padding-left: 100%;
+      animation: ticker 18s linear infinite;
+    }
+    @keyframes ticker {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-100%); }
+    }
+    @keyframes wiggle {
+      0%, 100% { transform: rotate(-6deg) scale(1.1); }
+      50% { transform: rotate(6deg) scale(1.15); }
+    }
+    .bird-sticker:hover { animation: wiggle 0.35s infinite; }
+    .controls {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    select, button {
+      font-family: 'Itim', sans-serif;
+      padding: 10px 18px;
+      border-radius: 14px;
+      border: 3px solid #facc15;
+      font-size: 1.1rem;
+      box-shadow: 0 4px 0 #020617;
+    }
+    select {
+      background: #1e293b;
+      color: #fef08a;
+      min-width: 220px;
+    }
+    button {
+      background: #facc15;
+      color: #020617;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    button:hover { background: #fde047; transform: scale(1.03); }
+    button:active { transform: translateY(3px); box-shadow: 0 1px 0 #020617; }
+    /* เลย์เอาต์ 3 คอลัมน์ ใช้พื้นที่ซ้าย-ขวาให้คุ้ม */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: #1e293b;
+      border: 3px solid #334155;
+      border-radius: 20px;
+      padding: 18px;
+      margin-bottom: 18px;
+      box-shadow: 0 6px 0 #020617;
+    }
+    .current-main {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .temp-big {
+      font-size: 3rem;
+      font-weight: 900;
+      color: #f87171;
+      text-shadow: 2px 2px 0 #020617;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .meta-item {
+      background: #0f172a;
+      border: 2px solid #475569;
+      padding: 10px 12px;
+      border-radius: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .meta-item span { color: #86efac; font-size: 1rem; }
+    .meta-item strong { font-size: 1.2rem; color: #fde047; }
+    .daily-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .daily-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 9px 12px;
+      background: #0f172a;
+      border: 2px solid #334155;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      color: #e2e8f0;
+    }
+    .bird-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 10px;
+    }
+    .bird-sticker {
+      width: 190px;
+      height: 190px;
+      object-fit: cover;
+      border-radius: 18px;
+      border: 5px solid #facc15;
+      box-shadow: 0 8px 0 #020617;
+      background: #0f172a;
+      transition: transform 0.2s;
+    }
+    .tilt-left { transform: rotate(-7deg); }
+    .tilt-right { transform: rotate(7deg); }
+    .bird-sticker:hover { transform: scale(1.1) rotate(0deg); }
+    .comic-badge {
+      display: inline-block;
+      margin-top: -12px;
+      padding: 4px 12px;
+      background: #dc2626;
+      color: #fef08a;
+      border: 3px solid #020617;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      box-shadow: 0 3px 0 #020617;
+      z-index: 2;
+    }
+    .hourly-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 600px) {
+      .hourly-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .hourly-item {
+      background: #0f172a;
+      border: 2px solid #334155;
+      border-radius: 12px;
+      padding: 8px;
+      text-align: center;
+      font-size: 0.9rem;
+    }
+    .hourly-item strong { display: block; color: #fde047; font-size: 1.05rem; margin: 2px 0; }
+    .error { color: #f87171; text-align: center; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="bird-vs-pig">🐦 🏹 💣 🐷</div>
+      <h1>พยากรณ์อากาศฉบับนกหัวร้อน!</h1>
+      <p>ยิงเช็กอากาศจาก Open-Meteo • ระวังหมูเขียวขโมยไข่ 🥚</p>
+    </header>
+
+    <!-- แถบข่าวด่วนวิ่งสุดปั่น -->
+    <div class="ticker-wrap">
+      <div class="ticker-text">
+        🚨 ข่าวด่วนจากรังนก: หมูเขียวแอบขโมยไข่อีกแล้ว! • ระวังแดดแรงจนนกแดงระเบิด! • กดยิงนกเช็กอากาศได้ 24 ชม. • บันทึกสถิติความหัวร้อนลง Supabase แบบเรียลไทม์! 🚨
+      </div>
+    </div>
+
+    <!-- ส่วนเลือกจังหวัด -->
+    <div class="controls">
+      <select id="provinceSelect">
+        <option value="13.7563,100.5018">กรุงเทพมหานคร</option>
+        <option value="18.7883,98.9853">เชียงใหม่</option>
+        <option value="7.8804,98.3923">ภูเก็ต</option>
+        <option value="16.4322,102.8236">ขอนแก่น</option>
+        <option value="13.3611,100.9847">ชลบุรี</option>
+        <option value="7.1756,100.6143">สงขลา</option>
+      </select>
+      <button id="refreshBtn">ยิงนกเช็กอากาศ! 🎯</button>
+    </div>
+
+    <!-- เลย์เอาต์ 3 คอลัมน์ ซ้าย - กลาง - ขวา -->
+    <div class="main-grid">
+      <!-- ฝั่งซ้าย: รูปบนซ้าย images (1) + อากาศปัจจุบัน + รูปล่างซ้าย images (2) -->
+      <div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-left" src="Bad%20Bird/images%20(1).jpg" alt="Bad Bird 1" />
+            <span class="comic-badge">🔥 BOOM! พร้อมบวก!</span>
+          </div>
+        </div>
+        <div id="weatherBox" class="card">
+          <p style="text-align:center; color:#94a3b8;">กำลังง้างหนังสติ๊กดึงข้อมูล...</p>
+        </div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-right" src="Bad%20Bird/images%20(2).jpg" alt="Bad Bird 2" />
+            <span class="comic-badge" style="background:#16a34a; color:#fff;">🐷 ห้ามหมูเขียวเข้า!</span>
+          </div>
+        </div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-left" src="Bad%20Bird/Angry%20Bird%20Suchi.jpg" alt="Angry Bird Suchi" />
+            <span class="comic-badge" style="background:#0284c7; color:#fef08a;">🍣 ซูชินกสด ๆ!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ตรงกลาง: กราฟ + พยากรณ์ 7 วัน -->
+      <div>
+        <div id="chartBox" class="card" style="display:none;">
+          <h2 style="font-size:1.25rem; margin-bottom:10px; color:#fde047;">📈 กราฟความหัวร้อนย้อนหลัง 7 วัน</h2>
+          <canvas id="tempChart" height="150"></canvas>
+        </div>
+        <!-- การ์ดพยากรณ์รายชั่วโมง + ฝุ่น PM2.5 + UV / พระอาทิตย์ -->
+        <div id="extraBox" class="card" style="display:none;">
+          <h2 style="font-size:1.2rem; margin-bottom:8px; color:#fde047;">⏰ พยากรณ์รายชั่วโมง (8 ชม. ข้างหน้า)</h2>
+          <div id="hourlyList" class="hourly-grid"></div>
+          <div id="extraMeta" class="meta-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top:14px;"></div>
+        </div>
+        <div id="dailyBox" class="card" style="display:none;">
+          <h2 style="font-size:1.25rem; margin-bottom:8px; color:#fde047;">📅 พยากรณ์ 7 วันข้างหน้า (จะโดนระเบิดวันไหน?)</h2>
+          <div id="dailyList" class="daily-list"></div>
+        </div>
+        <!-- รูปพิเศษ Bird ย่าง กลางล่าง -->
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker" style="width:240px; height:170px;" src="Bad%20Bird/Bird%20%E0%B8%A2%E0%B9%88%E0%B8%B2%E0%B8%87.jpg" alt="Bird ย่าง" />
+            <span class="comic-badge" style="background:#ea580c; color:#ffffff;">🍗 ร้อนจัดจนกลายเป็น <span style="color:#ffd700; font-weight:900; text-shadow:1px 1px 0 #000;">นกย่าง</span>!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ฝั่งขวา: รูปบนขวา images + ประวัติ Supabase + รูปล่างขวา images (3) -->
+      <div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-right" src="Bad%20Bird/images.jpg" alt="Bad Bird" />
+            <span class="comic-badge">⚡ POW! เล็งแม่น ๆ!</span>
+          </div>
+        </div>
+        <div id="historyBox" class="card">
+          <h2 style="font-size:1.2rem; margin-bottom:8px; color:#fde047;">📜 ประวัติยิงนกล่าสุด (Supabase)</h2>
+          <div id="historyList" class="daily-list">
+            <p style="color:#94a3b8; text-align:center;">กำลังโหลดประวัติ...</p>
+          </div>
+        </div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-left" src="Bad%20Bird/images%20(3).jpg" alt="Bad Bird 3" />
+            <span class="comic-badge" style="background:#7c3aed; color:#fde047;">💣 ระวังไข่นกปลิว!</span>
+          </div>
+        </div>
+        <div class="card" style="text-align:center;">
+          <div class="bird-slot">
+            <img class="bird-sticker tilt-right" src="Bad%20Bird/%E0%B9%80%E0%B8%A1%E0%B8%B5%E0%B8%A2%20orion.jpg" alt="เมีย orion" />
+            <span class="comic-badge" style="background:#db2777; color:#fff;">เมีย orion</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const provinceSelect = document.getElementById("provinceSelect");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const weatherBox = document.getElementById("weatherBox");
+    const dailyBox = document.getElementById("dailyBox");
+    const dailyList = document.getElementById("dailyList");
+    const extraBox = document.getElementById("extraBox");
+    const hourlyList = document.getElementById("hourlyList");
+    const extraMeta = document.getElementById("extraMeta");
+    const chartBox = document.getElementById("chartBox");
+    const historyList = document.getElementById("historyList");
+    let tempChartInstance = null;
+
+    // ตั้งค่าเชื่อมต่อ Supabase (ใช้ publishable key สำหรับหน้าเว็บสาธารณะ)
+    const SUPABASE_URL = "https://djnsbgukrbxjskcbleqk.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_lXKGvhI9r6mcxNa5EwOe9g_78hk6YdB";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // โหลดประวัติการเช็กอากาศ 5 รายการล่าสุดจาก Supabase
+    async function loadHistory() {
+      const { data, error } = await sb
+        .from("search_logs")
+        .select("province, temperature, weather_text, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5);
+
+      if (error || !data || data.length === 0) {
+        historyList.innerHTML = `<p style="color:#64748b; text-align:center;">ยังไม่มีประวัติการยิงนกเลย</p>`;
+        return;
+      }
+
+      historyList.innerHTML = data.map((item) => `
+        <div class="daily-row">
+          <span>📍 ${item.province}</span>
+          <span>${item.weather_text}</span>
+          <strong>${item.temperature}°C</strong>
+        </div>
+      `).join("");
+    }
+
+    // บันทึกประวัติการเช็กอากาศลง Supabase
+    async function saveHistory(province, temperature, weatherText) {
+      await sb.from("search_logs").insert({
+        province,
+        temperature,
+        weather_text: weatherText,
+      });
+      await loadHistory();
+    }
+
+    // แปลงรหัสสภาพอากาศ (WMO Code) เป็นข้อความปั่น ๆ ธีม Angry Birds
+    function getWeatherText(code) {
+      if (code === 0) return "☀️ แดดแรงจนนกแดงระเบิด!";
+      if (code <= 3) return "⛅ เมฆบัง รังนกยังปลอดภัย";
+      if (code <= 48) return "🌫️ หมอกลง หมูเขียวแอบย่อง";
+      if (code <= 67) return "🌧️ ฝนตกจนหมูเขียวจมน้ำ";
+      if (code <= 77) return "❄️ หนาวจัด นกกลายเป็นน้ำแข็ง";
+      if (code <= 82) return "🌦️ ฝนสาดยังกับโดนระเบิดนกดำ!";
+      if (code <= 99) return "⛈️ พายุถล่ม! ระวังไข่นกปลิว";
+      return "🌤️ สภาพอากาศปกติ หมูยังไม่ออก";
+    }
+
+    // ฟังก์ชันดึงข้อมูลจาก Open-Meteo API
+    async function loadWeather() {
+      const [lat, lon] = provinceSelect.value.split(",");
+      const provinceName = provinceSelect.options[provinceSelect.selectedIndex].text;
+
+      weatherBox.innerHTML = `<p style="text-align:center; color:#94a3b8;">กำลังโหลดข้อมูลของ ${provinceName}...</p>`;
+      chartBox.style.display = "none";
+      extraBox.style.display = "none";
+      dailyBox.style.display = "none";
+
+      // เพิ่ม past_days=7, uv_index_max, sunrise, sunset และ hourly
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&past_days=7&timezone=Asia%2FBangkok`;
+      // ดึงค่าฝุ่น PM2.5 จาก Open-Meteo Air Quality API
+      const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm2_5`;
+
+      try {
+        const [res, aqiRes] = await Promise.all([fetch(url), fetch(aqiUrl)]);
+        if (!res.ok) throw new Error("ดึงข้อมูลไม่สำเร็จ");
+        const data = await res.json();
+        const aqiData = aqiRes.ok ? await aqiRes.json() : null;
+        const pm25 = aqiData?.current?.pm2_5 ?? "N/A";
+        const cur = data.current;
+
+        // แสดงข้อมูลอากาศปัจจุบัน
+        weatherBox.innerHTML = `
+          <div class="current-main">
+            <div>
+              <h2 style="font-size:1.4rem;">📍 ${provinceName}</h2>
+              <p style="color:#cbd5e1; margin-top:4px;">${getWeatherText(cur.weather_code)}</p>
+            </div>
+            <div class="temp-big">${cur.temperature_2m}°C</div>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span>💧 ความชื้น</span>
+              <strong>${cur.relative_humidity_2m}%</strong>
+            </div>
+            <div class="meta-item">
+              <span>🌧️ ปริมาณฝน</span>
+              <strong>${cur.precipitation} mm</strong>
+            </div>
+            <div class="meta-item">
+              <span>💨 ความเร็วลม</span>
+              <strong>${cur.wind_speed_10m} km/h</strong>
+            </div>
+          </div>
+        `;
+
+        // วาดกราฟอุณหภูมิย้อนหลัง 7 วัน (7 วันแรกของ array)
+        const d = data.daily;
+        const pastLabels = d.time.slice(0, 7);
+        const pastMax = d.temperature_2m_max.slice(0, 7);
+        const pastMin = d.temperature_2m_min.slice(0, 7);
+
+        if (tempChartInstance) tempChartInstance.destroy();
+        const ctx = document.getElementById("tempChart").getContext("2d");
+        tempChartInstance = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: pastLabels,
+            datasets: [
+              {
+                label: "🐦 สูงสุด (°C) - นกหัวร้อน",
+                data: pastMax,
+                borderColor: "#dc2626",
+                backgroundColor: "rgba(220, 38, 38, 0.2)",
+                borderWidth: 3,
+                tension: 0.3,
+              },
+              {
+                label: "🐷 ต่ำสุด (°C) - หมูเย็นชา",
+                data: pastMin,
+                borderColor: "#16a34a",
+                backgroundColor: "rgba(22, 163, 74, 0.2)",
+                borderWidth: 3,
+                tension: 0.3,
+              },
+            ],
+          },
+          options: {
+            plugins: { legend: { labels: { color: "#f8fafc", font: { family: "Itim", size: 14 } } } },
+            scales: {
+              x: { ticks: { color: "#cbd5e1" }, grid: { color: "rgba(148,163,184,0.15)" } },
+              y: { ticks: { color: "#cbd5e1" }, grid: { color: "rgba(148,163,184,0.15)" } },
+            },
+          },
+        });
+        chartBox.style.display = "block";
+
+        // แสดงพยากรณ์รายชั่วโมง 8 ชั่วโมงข้างหน้า (บน 1-4, ล่าง 5-8)
+        const nowHour = new Date().getHours();
+        const todayStartIdx = 7 * 24 + nowHour;
+        hourlyList.innerHTML = data.hourly.time.slice(todayStartIdx, todayStartIdx + 8).map((t, idx) => {
+          const i = todayStartIdx + idx;
+          const timeLabel = t.slice(11, 16);
+          return `
+            <div class="hourly-item">
+              <span>${timeLabel} น.</span>
+              <strong>${data.hourly.temperature_2m[i]}°C</strong>
+              <span style="color:#38bdf8;">🌧️ ${data.hourly.precipitation_probability[i] ?? 0}%</span>
+            </div>
+          `;
+        }).join("");
+
+        // แสดง PM2.5, UV Index และเวลาพระอาทิตย์ขึ้น-ตก (ของวันนี้ index 7)
+        const sunrise = d.sunrise[7]?.slice(11, 16) ?? "-";
+        const sunset = d.sunset[7]?.slice(11, 16) ?? "-";
+        const uvMax = d.uv_index_max[7] ?? "-";
+        extraMeta.innerHTML = `
+          <div class="meta-item"><span>😷 PM2.5</span><strong>${pm25} µg/m³</strong></div>
+          <div class="meta-item"><span>☀️ UV สูงสุด</span><strong>${uvMax}</strong></div>
+          <div class="meta-item"><span>🌅 ขึ้น / ตก</span><strong>${sunrise} / ${sunset}</strong></div>
+        `;
+        extraBox.style.display = "block";
+
+        // แสดงพยากรณ์ 7 วันข้างหน้า (ตั้งแต่ index ที่ 7 เป็นต้นไป)
+        dailyList.innerHTML = d.time.slice(7).map((date, idx) => {
+          const i = idx + 7;
+          return `
+            <div class="daily-row">
+              <span>${date}</span>
+              <span>${getWeatherText(d.weather_code[i])}</span>
+              <span>ฝน ${d.precipitation_probability_max[i] ?? 0}%</span>
+              <strong>${d.temperature_2m_min[i]}° - ${d.temperature_2m_max[i]}°C</strong>
+            </div>
+          `;
+        }).join("");
+        dailyBox.style.display = "block";
+
+        // บันทึกผลการเช็กอากาศรอบนี้ลง Supabase
+        saveHistory(provinceName, cur.temperature_2m, getWeatherText(cur.weather_code));
+      } catch (err) {
+        weatherBox.innerHTML = `<p class="error">❌ เกิดข้อผิดพลาด: ${err.message}</p>`;
+      }
+    }
+
+    // โหลดข้อมูลครั้งแรกและเมื่อเปลี่ยนจังหวัด
+    provinceSelect.addEventListener("change", loadWeather);
+    refreshBtn.addEventListener("click", loadWeather);
+    loadHistory();
+    loadWeather();
+  </script>
+</body>
+</html>
